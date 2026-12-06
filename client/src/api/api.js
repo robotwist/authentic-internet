@@ -1144,6 +1144,14 @@ export const getCreationStatus = async () => {
 
 export const createArtifact = async (artifactData) => {
   try {
+    if (typeof FormData !== "undefined" && artifactData instanceof FormData) {
+      // Let the browser set the multipart boundary. The instance default is JSON.
+      const response = await getApi().post("/api/artifacts", artifactData, {
+        headers: { "Content-Type": false },
+      });
+      return response.data;
+    }
+
     let requestData = { ...artifactData };
     let requestConfig = {};
 

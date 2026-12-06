@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import { createArtifact, getCreationStatus } from "../api/api";
 import SoundManager from "./utils/SoundManager";
-import { getRandomQuote, getCategoryQuote } from "../utils/quoteSystem.js";
+import { buildArtifactCreateRequest } from "../../../shared/artifactCreatePayload.js";
 import "./ArtifactCreation.css";
 import { useAuth } from "../context/AuthContext";
 import ArtifactForm from "./ArtifactForm";
@@ -33,11 +33,6 @@ const ArtifactCreation = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [soundManager, setSoundManager] = useState(null);
   const [showStandardForm, setShowStandardForm] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    content: "",
-  });
   const { playSuccess, playError } = useSoundUtils();
   const [showPuzzleCreator, setShowPuzzleCreator] = useState(false);
   const [creationStatus, setCreationStatus] = useState(null);
@@ -63,8 +58,8 @@ const ArtifactCreation = ({
       .catch(() => setCreationStatus(null));
   }, [user]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  // ArtifactForm calls this with its payload (object or FormData), not the submit event.
+  const handleSubmit = async (submitted) => {
     if (!user) {
       setError("You must be logged in to create artifacts");
       return;
@@ -74,44 +69,12 @@ const ArtifactCreation = ({
     setError("");
 
     try {
-      // Get a random quote for inspiration if content is empty
-      if (!formData.content.trim()) {
-        const quote = getRandomQuote();
-        formData.content = quote.text;
-      }
+      const artifactData = buildArtifactCreateRequest(submitted, {
+        userId: user.id,
+        position,
+        currentArea,
+      });
 
-      // Get an inspirational quote for the artifact
-      let quote;
-      try {
-        quote =
-          formData.type === "wisdom"
-            ? getCategoryQuote("wisdom")
-            : getRandomQuote();
-      } catch (err) {
-        console.error("Failed to fetch quote:", err);
-        quote = {
-          text: "The journey of a thousand miles begins with a single step.",
-          author: "Lao Tzu",
-          type: "wisdom",
-        };
-      }
-
-      // Prepare artifact data
-      const artifactData = {
-        ...formData,
-        creator: user.id,
-        area: formData.area || currentArea,
-        location: {
-          x: position.x,
-          y: position.y,
-          area: currentArea,
-        },
-        quote: quote.text,
-        quoteAuthor: quote.author,
-        createdAt: new Date().toISOString(),
-      };
-
-      // Create the artifact
       const response = await createArtifact(artifactData);
       const artifact = response?.artifact ?? response;
 
@@ -157,25 +120,24 @@ const ArtifactCreation = ({
 
   const handlePuzzleArtifactSubmit = async (puzzleData) => {
     try {
-      const response = await fetch("/api/artifacts", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${user.token}`,
-        },
-        body: JSON.stringify(puzzleData),
-      });
-
-      const result = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        const msg =
-          response.status === 403 && result?.code === "CREATION_TOKEN_REQUIRED"
-            ? (result?.message ??
-              "You need a creation token to create another artifact. Complete an artifact you didn't create to earn one.")
-            : (result?.message ?? "Failed to create puzzle artifact");
-        throw new Error(msg);
-      }
+      const result = await createArtifact(
+        buildArtifactCreateRequest(
+          {
+            ...puzzleData,
+            type: puzzleData.type || "PUZZLE",
+            content:
+              puzzleData.content ||
+              puzzleData.riddle ||
+              puzzleData.description ||
+              puzzleData.name,
+          },
+          {
+            userId: user?.id,
+            position,
+            currentArea: puzzleData.area || currentArea,
+          },
+        ),
+      );
 
       const artifact = result?.artifact ?? result;
       if (artifact?.id ?? artifact?._id) {
@@ -187,7 +149,14 @@ const ArtifactCreation = ({
       }
     } catch (err) {
       console.error("Error creating puzzle artifact:", err);
-      throw err;
+      const data = err?.response?.data;
+      const message =
+        err?.code === "CREATION_TOKEN_REQUIRED"
+          ? err.message
+          : data?.message || err.message || "Failed to create puzzle artifact";
+      const wrapped = new Error(message);
+      if (err?.code) wrapped.code = err.code;
+      throw wrapped;
     }
   };
 
@@ -249,8 +218,6 @@ const ArtifactCreation = ({
                 currentArea={currentArea}
                 isFirstArtifact={isFirstArtifact}
                 loading={isSubmitting}
-                formData={formData}
-                setFormData={setFormData}
               />
             </div>
           )}
