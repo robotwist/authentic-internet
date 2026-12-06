@@ -1,4 +1,5 @@
 import Artifact from '../models/Artifact.js';
+import { normalizeArtifactCreateBody } from '../../shared/artifactCreatePayload.js';
 
 /**
  * Middleware to validate unified artifact data
@@ -283,7 +284,7 @@ export const validateArtifactUpdate = (req, res, next) => {
  */
 export const convertLegacyArtifact = (req, res, next) => {
   try {
-    const artifactData = req.body;
+    const artifactData = normalizeArtifactCreateBody(req.body);
 
     // Convert legacy x/y coordinates to location object
     if (artifactData.x !== undefined && artifactData.y !== undefined && !artifactData.location) {
