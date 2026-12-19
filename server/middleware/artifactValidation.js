@@ -278,12 +278,50 @@ export const validateArtifactUpdate = (req, res, next) => {
   }
 };
 
+function parseJsonField(value) {
+  if (typeof value !== 'string' || !value.trim()) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 /**
- * Middleware to convert legacy artifact data to unified format
+ * Middleware to convert legacy artifact data to unified format.
+ * Create requests still receive type/exp/array defaults. Updates must not
+ * invent those fields: a partial PUT would otherwise wipe media, tags, and reviews.
  */
 export const convertLegacyArtifact = (req, res, next) => {
   try {
     const artifactData = req.body;
+    if (!artifactData || typeof artifactData !== 'object') {
+      return next();
+    }
+
+    // Multipart clients send nested fields as JSON strings.
+    if (typeof artifactData.location === 'string') {
+      const parsedLocation = parseJsonField(artifactData.location);
+      if (parsedLocation && typeof parsedLocation === 'object') {
+        artifactData.location = parsedLocation;
+      }
+    }
+    if (artifactData.location && typeof artifactData.location === 'object') {
+      if (artifactData.location.x !== undefined) {
+        artifactData.location.x = Number(artifactData.location.x);
+      }
+      if (artifactData.location.y !== undefined) {
+        artifactData.location.y = Number(artifactData.location.y);
+      }
+    }
+    for (const key of ['media', 'tags', 'reviews', 'allowedUsers']) {
+      if (typeof artifactData[key] === 'string') {
+        const parsed = parseJsonField(artifactData[key]);
+        if (Array.isArray(parsed)) {
+          artifactData[key] = parsed;
+        }
+      }
+    }
 
     // Convert legacy x/y coordinates to location object
     if (artifactData.x !== undefined && artifactData.y !== undefined && !artifactData.location) {
@@ -301,20 +339,20 @@ export const convertLegacyArtifact = (req, res, next) => {
       artifactData.createdBy = artifactData.creator;
     }
 
-    // Set default type if not provided
-    if (!artifactData.type) {
-      artifactData.type = 'artifact';
-    }
+    // Defaults belong on create only. PUT /api/artifacts/:id is a partial update.
+    if (req.method === 'POST') {
+      if (!artifactData.type) {
+        artifactData.type = 'artifact';
+      }
 
-    // Set default experience if not provided
-    if (artifactData.exp === undefined) {
-      artifactData.exp = 10;
-    }
+      if (artifactData.exp === undefined) {
+        artifactData.exp = 10;
+      }
 
-    // Ensure arrays are properly initialized
-    if (!artifactData.media) artifactData.media = [];
-    if (!artifactData.tags) artifactData.tags = [];
-    if (!artifactData.reviews) artifactData.reviews = [];
+      if (!artifactData.media) artifactData.media = [];
+      if (!artifactData.tags) artifactData.tags = [];
+      if (!artifactData.reviews) artifactData.reviews = [];
+    }
 
     next();
   } catch (error) {

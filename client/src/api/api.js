@@ -1205,6 +1205,21 @@ export const createArtifact = async (artifactData) => {
 
 export const updateArtifact = async (artifactId, updatedData) => {
   try {
+    // ArtifactForm and Inventory pass a FormData instance, not `{ file }`.
+    // Spreading FormData produces `{}`, and a partial PUT then used to wipe fields.
+    if (typeof FormData !== "undefined" && updatedData instanceof FormData) {
+      const response = await getApi().put(
+        `/api/artifacts/${artifactId}`,
+        updatedData,
+        {
+          headers: {
+            "Content-Type": false,
+          },
+        },
+      );
+      return response.data;
+    }
+
     // If there's a file to upload, use FormData
     if (updatedData.file) {
       const formData = new FormData();
